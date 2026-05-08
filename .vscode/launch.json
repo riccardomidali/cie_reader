@@ -1,0 +1,45 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Android - Pixel 9a (USB)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "57231JEBF06968",
+      "program": "lib/main.dart",
+      "flutterMode": "debug"
+    },
+    {
+      "name": "iOS - iPhone di Riccardo (device fisico)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "00008150-000934241A08401C",
+      "program": "lib/main.dart",
+      "flutterMode": "debug"
+    },
+    {
+      "name": "iOS - iPhone 17 Pro (simulatore)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "AB979010-15E0-410D-B28E-F4F707C8FFA3",
+      "program": "lib/main.dart",
+      "flutterMode": "debug"
+    },
+    {
+      "name": "iOS - iPhone 16 (simulatore)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "0791FFF5-3982-451F-B75D-214AF593F958",
+      "program": "lib/main.dart",
+      "flutterMode": "debug"
+    },
+    {
+      "name": "iOS - Profile (device fisico)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "00008150-000934241A08401C",
+      "program": "lib/main.dart",
+      "flutterMode": "profile"
+    }
+  ]
+}
