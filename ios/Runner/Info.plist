@@ -27,9 +27,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NFCReaderUsageDescription</key>
-	<string>Necessaria per leggere il chip NFC della CIE</string>
+	<string>Necessaria per leggere il chip NFC di CIE e passaporto elettronico</string>
 	<key>NSCameraUsageDescription</key>
-	<string>L'app usa la fotocamera per scansionare le righe MRZ sul retro della CIE.</string>
+	<string>L'app usa la fotocamera per scansionare CAN della CIE e MRZ del passaporto.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

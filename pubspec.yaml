@@ -31,8 +31,10 @@ dependencies:
   flutter:
     sdk: flutter
   camera: ^0.11.0+2
-  google_mlkit_text_recognition: ^0.15.0
+  flutter_mrz_scanner: ^2.2.1
+  google_mlkit_text_recognition: ^0.15.1
   image: ^4.0.17
+  mrz_parser: ^2.0.1
   nfc_manager: ^3.3.0
   pointycastle: ^3.9.1
 

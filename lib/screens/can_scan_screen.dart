@@ -13,7 +13,8 @@ class CanScanScreen extends StatefulWidget {
   State<CanScanScreen> createState() => _CanScanScreenState();
 }
 
-class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserver, RouteAware {
+class _CanScanScreenState extends State<CanScanScreen>
+    with WidgetsBindingObserver, RouteAware {
   CameraController? _controller;
   int _cameraOpId = 0;
   bool _routeObserverSubscribed = false;
@@ -21,7 +22,8 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
   AppLifecycleState _appLifecycleState = AppLifecycleState.resumed;
   bool _processing = false;
   bool _processed = false;
-  String _hint = 'Inquadra il fronte della CIE e centra il CAN in basso a destra';
+  String _hint =
+      'Inquadra il fronte della CIE e centra il CAN in basso a destra';
 
   void _resetScanState() {
     if (!mounted) return;
@@ -32,7 +34,10 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
     });
   }
 
-  Future<void> _disposeController({bool invalidatePendingInit = false, bool notify = true}) async {
+  Future<void> _disposeController({
+    bool invalidatePendingInit = false,
+    bool notify = true,
+  }) async {
     if (invalidatePendingInit) {
       _cameraOpId++;
     }
@@ -95,7 +100,10 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
     final cameras = await availableCameras();
     if (!mounted || opId != _cameraOpId || cameras.isEmpty) return;
 
-    final back = cameras.firstWhere((c) => c.lensDirection == CameraLensDirection.back, orElse: () => cameras.first);
+    final back = cameras.firstWhere(
+      (c) => c.lensDirection == CameraLensDirection.back,
+      orElse: () => cameras.first,
+    );
 
     final controller = CameraController(
       back,
@@ -117,7 +125,8 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
   }
 
   void _syncCameraLifecycle() {
-    final shouldRunCamera = _isRouteVisible && _appLifecycleState == AppLifecycleState.resumed;
+    final shouldRunCamera =
+        _isRouteVisible && _appLifecycleState == AppLifecycleState.resumed;
     if (shouldRunCamera) {
       _initCamera();
     } else {
@@ -152,7 +161,10 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
   // ─── Scatto + OCR ────────────────────────────────────────────────────────
 
   Future<void> _captureAndScan() async {
-    if (_controller == null || !_controller!.value.isInitialized || _processing || _processed) {
+    if (_controller == null ||
+        !_controller!.value.isInitialized ||
+        _processing ||
+        _processed) {
       return;
     }
 
@@ -230,7 +242,10 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
       return compact;
     }
 
-    final digitLikeCount = compact.split('').where((char) => RegExp(r'[0-9OQDILSZGB]').hasMatch(char)).length;
+    final digitLikeCount = compact
+        .split('')
+        .where((char) => RegExp(r'[0-9OQDILSZGB]').hasMatch(char))
+        .length;
     if (digitLikeCount < 5) {
       return null;
     }
@@ -243,7 +258,9 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
     final compactLine = _compactOcrText(line);
     if (compactLine.isEmpty) return;
 
-    final explicitCanMatches = RegExp(r'CAN([A-Z0-9]{6,8})').allMatches(compactLine);
+    final explicitCanMatches = RegExp(
+      r'CAN([A-Z0-9]{6,8})',
+    ).allMatches(compactLine);
     for (final match in explicitCanMatches) {
       yield match.group(1)!;
     }
@@ -254,7 +271,9 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
       }
     }
 
-    final digitLikeMatches = RegExp(r'[0-9OQDILSZGB]{6}').allMatches(compactLine);
+    final digitLikeMatches = RegExp(
+      r'[0-9OQDILSZGB]{6}',
+    ).allMatches(compactLine);
     for (final match in digitLikeMatches) {
       yield match.group(0)!;
     }
@@ -266,13 +285,18 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
       for (final line in block.lines) {
         final text = line.text.trim();
         if (text.isNotEmpty) {
-          lineEntries.add(_OcrLineEntry(text: text, boundingBox: line.boundingBox));
+          lineEntries.add(
+            _OcrLineEntry(text: text, boundingBox: line.boundingBox),
+          );
         }
       }
     }
 
     if (lineEntries.isEmpty) {
-      final rawLines = recognizedText.text.split('\n').map((line) => line.trim()).where((line) => line.isNotEmpty);
+      final rawLines = recognizedText.text
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty);
       lineEntries.addAll(rawLines.map((line) => _OcrLineEntry(text: line)));
     }
 
@@ -318,7 +342,12 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
             (compactLine.endsWith(compactSnippet) ? 50 : 0) +
             (compactSnippet == normalized ? 25 : 0);
 
-        final candidate = _CanCandidate(value: normalized, score: score, source: snippet, line: entry.text);
+        final candidate = _CanCandidate(
+          value: normalized,
+          score: score,
+          source: snippet,
+          line: entry.text,
+        );
         if (bestCandidate == null || candidate.score > bestCandidate.score) {
           bestCandidate = candidate;
         }
@@ -358,7 +387,9 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
     //Navigator.pushNamed(context, '/nfc_scan', arguments: session);
     final retryRequested = await Navigator.push<bool>(
       context,
-      MaterialPageRoute<bool>(builder: (context) => NfcScanScreen(session: session)),
+      MaterialPageRoute<bool>(
+        builder: (context) => NfcScanScreen(session: session),
+      ),
     );
     if (!mounted) return;
 
@@ -397,17 +428,29 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
                     ),
                   ),
                 ),
-                CustomPaint(painter: _CanOverlayPainter(), child: const SizedBox.expand()),
+                CustomPaint(
+                  painter: _CanOverlayPainter(),
+                  child: const SizedBox.expand(),
+                ),
                 Align(
                   alignment: Alignment.bottomCenter,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 120),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                       child: Text(
                         _hint,
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                        ),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -425,14 +468,23 @@ class _CanScanScreenState extends State<CanScanScreen> with WidgetsBindingObserv
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: _processing ? Colors.grey : Colors.white,
-                          border: Border.all(color: Colors.blue.shade800, width: 4),
+                          border: Border.all(
+                            color: Colors.blue.shade800,
+                            width: 4,
+                          ),
                         ),
                         child: _processing
                             ? const Padding(
                                 padding: EdgeInsets.all(20),
-                                child: CircularProgressIndicator(strokeWidth: 3),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 3,
+                                ),
                               )
-                            : const Icon(Icons.camera_alt, size: 32, color: Colors.blue),
+                            : const Icon(
+                                Icons.camera_alt,
+                                size: 32,
+                                color: Colors.blue,
+                              ),
                       ),
                     ),
                   ),
@@ -450,7 +502,12 @@ class _CanCandidate {
   final String source;
   final String line;
 
-  const _CanCandidate({required this.value, required this.score, required this.source, required this.line});
+  const _CanCandidate({
+    required this.value,
+    required this.score,
+    required this.source,
+    required this.line,
+  });
 }
 
 class _OcrLineEntry {

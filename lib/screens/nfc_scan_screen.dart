@@ -30,7 +30,9 @@ class _NfcScanScreenState extends State<NfcScanScreen> {
         //Navigator.pushReplacementNamed(context, '/result', arguments: session);
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute<void>(builder: (context) => ResultScreen(session: session)),
+          MaterialPageRoute<void>(
+            builder: (context) => ResultScreen(session: session),
+          ),
         );
       },
       onError: (err) {
@@ -62,9 +64,16 @@ class _NfcScanScreenState extends State<NfcScanScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (_loading) const CircularProgressIndicator() else const Icon(Icons.nfc, size: 80, color: Colors.blue),
+              if (_loading)
+                const CircularProgressIndicator()
+              else
+                const Icon(Icons.nfc, size: 80, color: Colors.blue),
               const SizedBox(height: 32),
-              Text(_status, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
+              Text(
+                _status,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 18),
+              ),
               if (!_loading) ...[
                 const SizedBox(height: 32),
                 ElevatedButton(

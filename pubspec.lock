@@ -142,6 +142,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.0.0"
+  flutter_mrz_scanner:
+    dependency: "direct main"
+    description:
+      name: flutter_mrz_scanner
+      sha256: "6d12f605e43ca1d707e5a9ddadee82a65637a6801fbd7dda9ecd5e0fcae0c201"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.1"
   flutter_plugin_android_lifecycle:
     dependency: transitive
     description:
@@ -248,6 +256,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.16.0"
+  mrz_parser:
+    dependency: "direct main"
+    description:
+      name: mrz_parser
+      sha256: a7efa848a7d91c538a1c364dc63864d4cb60556037c32218d846aea473e971a7
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.1"
   nfc_manager:
     dependency: "direct main"
     description:

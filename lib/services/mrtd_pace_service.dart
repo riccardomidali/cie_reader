@@ -5,9 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:pointycastle/block/des_base.dart';
 import 'package:pointycastle/export.dart';
 
-abstract class MrtdApduTransceiver {
-  Future<Uint8List> transceive(Uint8List command);
-}
+import 'mrtd/mrtd_apdu.dart';
 
 void _debugLog(String message) {
   if (kDebugMode) {
@@ -15,17 +13,41 @@ void _debugLog(String message) {
   }
 }
 
+/// Password reference used by PACE MSE:Set AT.
+enum PacePasswordType {
+  /// MRZ password reference.
+  mrz(0x01),
+
+  /// CAN password reference.
+  can(0x02);
+
+  final int reference;
+
+  const PacePasswordType(this.reference);
+}
+
+/// Performs PACE authentication for MRTD/CIE documents.
+///
+/// The service depends only on [MrtdApduTransceiver], so it can run over NFC,
+/// a test double, or any future APDU transport. The current implementation
+/// supports the DH-GM 3DES variant used by the target CIE flow.
 class MrtdPaceService {
+  /// Runs PACE using the supplied password and returns session keys for Secure
+  /// Messaging.
   Future<MrtdSecureSession> performPace({
     required MrtdApduTransceiver transceiver,
-    required String can,
+    required String password,
+    PacePasswordType passwordType = PacePasswordType.can,
   }) async {
-    final normalizedCan = can.trim().toUpperCase();
-    if (normalizedCan.isEmpty) {
-      throw Exception('CAN mancante');
+    final normalizedPassword = password.trim().toUpperCase();
+    if (normalizedPassword.isEmpty) {
+      throw Exception('Password PACE mancante');
     }
 
-    final paceKeySeed = deriveCanKeySeed(normalizedCan);
+    final paceKeySeed = switch (passwordType) {
+      PacePasswordType.can => deriveCanKeySeed(normalizedPassword),
+      PacePasswordType.mrz => deriveMrzKeySeed(normalizedPassword),
+    };
 
     final cardAccess = await _readCardAccess(transceiver);
     _debugLog('CardAccess hex: ${_bytesToHex(cardAccess)}');
@@ -48,6 +70,7 @@ class MrtdPaceService {
       transceiver,
       oid: securityInfo.oid,
       parameterId: securityInfo.parameterId,
+      passwordReference: passwordType.reference,
     );
 
     final encryptedNonce = await _generalAuthenticateStep1(transceiver);
@@ -82,10 +105,20 @@ class MrtdPaceService {
     }
   }
 
+  /// Converts the normalized CAN into the PACE password seed.
   Uint8List deriveCanKeySeed(String can) {
     return Uint8List.fromList(utf8.encode(can));
   }
 
+  /// Derives the PACE MRZ key seed from the MRZ information string.
+  Uint8List deriveMrzKeySeed(String mrzInformation) {
+    final digest = SHA1Digest().process(
+      Uint8List.fromList(ascii.encode(mrzInformation)),
+    );
+    return Uint8List.sublistView(digest, 0, 16);
+  }
+
+  /// Derives a 3DES key with odd parity from [seed] and the key [counter].
   Uint8List derive3DesKey(Uint8List seed, int counter) {
     final data = Uint8List(seed.length + 4);
     data.setAll(0, seed);
@@ -107,8 +140,9 @@ class MrtdPaceService {
     MrtdApduTransceiver transceiver, {
     required Uint8List oid,
     required int? parameterId,
+    required int passwordReference,
   }) async {
-    final data = <int>[0x80, oid.length, ...oid, 0x83, 0x01, 0x02];
+    final data = <int>[0x80, oid.length, ...oid, 0x83, 0x01, passwordReference];
 
     if (parameterId != null) {
       data.addAll([0x84, 0x01, parameterId & 0xFF]);
@@ -263,7 +297,7 @@ class MrtdPaceService {
       if (message.contains('SW=6300')) {
         throw Exception(
           'PACE step 4 rifiutato dalla carta (SW=6300): token non valido. '
-          'Causa probabile: CAN errato o letto male via OCR.',
+          'Causa probabile: password PACE errata o letta male via OCR.',
         );
       }
       rethrow;
@@ -877,9 +911,15 @@ class _DhDomainParameters {
   });
 }
 
+/// Secure Messaging material produced by PACE.
 class MrtdSecureSession {
+  /// Session encryption key.
   final Uint8List ksEnc;
+
+  /// Session MAC key.
   final Uint8List ksMac;
+
+  /// Initial Send Sequence Counter.
   final Uint8List ssc;
 
   const MrtdSecureSession({

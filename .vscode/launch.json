@@ -17,6 +17,22 @@
       "program": "lib/main.dart",
       "flutterMode": "debug"
     },
+  {
+      "name": "Android - samsung s22 ultra (USB)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "RFCTB143ADP",
+      "program": "lib/main.dart",
+      "flutterMode": "debug"
+    },
+    {
+      "name": "iOS - iPhone di BMED (device fisico)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "00008120-001E71D42184201E",
+      "program": "lib/main.dart",
+      "flutterMode": "debug"
+    },
     {
       "name": "iOS - iPhone 17 Pro (simulatore)",
       "request": "launch",
