@@ -42,6 +42,8 @@ class CieReaderApp extends StatelessWidget {
             return MaterialPageRoute(builder: (_) => const CanScanScreen());
           case '/cie_mrz_scan':
             return MaterialPageRoute(builder: (_) => const CieMrzScanScreen());
+          case '/cie_mrz_scan_enhanced':
+            return MaterialPageRoute(builder: (_) => const CieMrzScanScreen());
           case '/nfc_scan':
             final session = settings.arguments as CieSession;
             return MaterialPageRoute(
@@ -53,6 +55,10 @@ class CieReaderApp extends StatelessWidget {
               builder: (_) => ResultScreen(session: session),
             );
           case '/passport_mrz_scan':
+            return MaterialPageRoute(
+              builder: (_) => const PassportMrzScanScreen(),
+            );
+          case '/passport_mrz_scan_enhanced':
             return MaterialPageRoute(
               builder: (_) => const PassportMrzScanScreen(),
             );

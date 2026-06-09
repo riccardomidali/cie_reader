@@ -7,7 +7,9 @@ import '../main.dart';
 import '../models/cie_session.dart';
 
 class CanScanScreen extends StatefulWidget {
-  const CanScanScreen({super.key});
+  final bool readPhotoDataGroup;
+
+  const CanScanScreen({super.key, this.readPhotoDataGroup = false});
 
   @override
   State<CanScanScreen> createState() => _CanScanScreenState();
@@ -379,16 +381,26 @@ class _CanScanScreenState extends State<CanScanScreen>
 
     _processed = true;
 
+    setState(() {
+      _hint = 'CAN rilevato, avvio lettura NFC...';
+    });
+
     final session = CieSession(can: can);
 
     await _disposeController();
+    if (!mounted) return;
+
+    await Future.delayed(const Duration(milliseconds: 500));
     if (!mounted) return;
 
     //Navigator.pushNamed(context, '/nfc_scan', arguments: session);
     final retryRequested = await Navigator.push<bool>(
       context,
       MaterialPageRoute<bool>(
-        builder: (context) => NfcScanScreen(session: session),
+        builder: (context) => NfcScanScreen(
+          session: session,
+          readPhotoDataGroup: widget.readPhotoDataGroup,
+        ),
       ),
     );
     if (!mounted) return;

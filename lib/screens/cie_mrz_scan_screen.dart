@@ -1,24 +1,39 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_mrz_scanner/flutter_mrz_scanner.dart';
+import 'package:flutter_mrz_scanner/flutter_mrz_scanner.dart' as ios_mrz;
+import 'package:flutter_mrz_scanner_enhanced/flutter_mrz_scanner_enhanced.dart' as android_mrz;
 import 'package:mrz_parser/mrz_parser.dart';
 
 import '../models/cie_session.dart';
 import 'nfc_scan_screen.dart';
 
 class CieMrzScanScreen extends StatefulWidget {
-  const CieMrzScanScreen({super.key});
+  final bool readPhotoDataGroup;
+
+  const CieMrzScanScreen({super.key, this.readPhotoDataGroup = false});
 
   @override
   State<CieMrzScanScreen> createState() => _CieMrzScanScreenState();
 }
 
 class _CieMrzScanScreenState extends State<CieMrzScanScreen> {
-  MRZController? _controller;
+  android_mrz.MRZController? _androidController;
+  ios_mrz.MRZController? _iosController;
   String _status = 'Inquadra le tre righe MRZ sul retro della CIE';
   bool _processed = false;
 
-  void _onControllerCreated(MRZController controller) {
-    _controller = controller;
+  void _onAndroidControllerCreated(android_mrz.MRZController controller) {
+    _androidController = controller;
+    controller.onDetection = _onDetection;
+    controller.onParsed = _onParsed;
+    controller.onError = _onScannerError;
+    controller.onParsingFailed = _onParsingFailed;
+    controller.startPreview();
+  }
+
+  void _onIosControllerCreated(ios_mrz.MRZController controller) {
+    _iosController = controller;
     controller.onParsed = _onParsed;
     controller.onError = _onScannerError;
     controller.startPreview();
@@ -34,35 +49,48 @@ class _CieMrzScanScreenState extends State<CieMrzScanScreen> {
     }
 
     _processed = true;
-    _controller?.stopPreview();
+    _stopPreview();
 
-    final session = CieSession.fromMrz(mrzLines: _td1LinesFromResult(result));
-    debugPrint('CIE MRZ live scanner:\n${session.rawMrz}');
+    final mrzLines = _td1LinesFromResult(result);
+    final session = CieSession.fromMrz(mrzLines: mrzLines);
+    debugPrint('CIE MRZ enhanced scanner:\n${session.rawMrz}');
+    setState(() {
+      _status = 'MRZ riconosciuta, avvio lettura NFC...';
+    });
     await _goToNfc(session);
   }
 
   Future<void> _goToNfc(CieSession session) async {
-    final retryRequested = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute<bool>(
-        builder: (context) => NfcScanScreen(session: session),
-      ),
-    );
+    // Delay from camera closing to let NFC start without hitches
+    await Future<void>.delayed(const Duration(milliseconds: 300));
     if (!mounted) return;
 
-    if (retryRequested == true) {
-      _processed = false;
-      _controller?.startPreview();
-      setState(() {
-        _status = 'Inquadra le tre righe MRZ sul retro della CIE';
-      });
-    }
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => NfcScanScreen(session: session, readPhotoDataGroup: widget.readPhotoDataGroup),
+      ),
+    );
   }
 
   void _onScannerError(String error) {
     if (!mounted || _processed) return;
     setState(() {
       _status = _mapScannerError(error);
+    });
+  }
+
+  void _onDetection() {
+    if (!mounted || _processed) return;
+    setState(() {
+      _status = 'MRZ rilevata, controllo dati...';
+    });
+  }
+
+  void _onParsingFailed() {
+    if (!mounted || _processed) return;
+    setState(() {
+      _status = 'MRZ rilevata ma non valida. Riallinea le tre righe.';
     });
   }
 
@@ -102,16 +130,9 @@ class _CieMrzScanScreenState extends State<CieMrzScanScreen> {
         '$expiryDate${_checkDigit(expiryDate)}'
         '$optionalData2';
     final line2 = '$line2WithoutComposite${_checkDigit(compositeSource)}';
-    final line3 = _padRight(
-      '${_mrzName(result.surnames)}<<${_mrzName(result.givenNames)}',
-      30,
-    );
+    final line3 = _padRight('${_mrzName(result.surnames)}<<${_mrzName(result.givenNames)}', 30);
 
-    return [
-      line1.substring(0, 30),
-      line2.substring(0, 30),
-      line3.substring(0, 30),
-    ];
+    return [line1.substring(0, 30), line2.substring(0, 30), line3.substring(0, 30)];
   }
 
   String _padRight(String value, int length) {
@@ -164,6 +185,9 @@ class _CieMrzScanScreenState extends State<CieMrzScanScreen> {
     if (lower.contains('permission')) {
       return 'Permesso fotocamera non concesso. Abilitalo dalle impostazioni e riprova.';
     }
+    if (lower.contains('denied') || lower.contains('cameraaccess')) {
+      return 'Permesso fotocamera non concesso. Abilitalo dalle impostazioni e riprova.';
+    }
     if (lower.contains('invalid') || lower.contains('parse')) {
       return 'MRZ non valida o incompleta. Allinea bene le tre righe e riprova.';
     }
@@ -172,8 +196,13 @@ class _CieMrzScanScreenState extends State<CieMrzScanScreen> {
 
   @override
   void dispose() {
-    _controller?.stopPreview();
+    _stopPreview();
     super.dispose();
+  }
+
+  void _stopPreview() {
+    _androidController?.stopPreview();
+    _iosController?.stopPreview();
   }
 
   @override
@@ -185,40 +214,45 @@ class _CieMrzScanScreenState extends State<CieMrzScanScreen> {
         backgroundColor: Colors.blue.shade800,
         foregroundColor: Colors.white,
       ),
-      body: Stack(
-        children: [
-          MRZScanner(
-            withOverlay: true,
-            onControllerCreated: _onControllerCreated,
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      _status,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                    ),
-                  ),
-                ],
-              ),
+      body: Platform.isIOS
+          ? Stack(
+              children: [
+                ios_mrz.MRZScanner(withOverlay: true, onControllerCreated: _onIosControllerCreated),
+                _ScannerStatus(status: _status),
+              ],
+            )
+          : Stack(
+              children: [
+                android_mrz.MRZScanner(withOverlay: true, onControllerCreated: _onAndroidControllerCreated),
+                _ScannerStatus(status: _status),
+              ],
             ),
+    );
+  }
+}
+
+class _ScannerStatus extends StatelessWidget {
+  final String status;
+  const _ScannerStatus({required this.status});
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(10),
           ),
-        ],
+          child: Text(
+            status,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+          ),
+        ),
       ),
     );
   }

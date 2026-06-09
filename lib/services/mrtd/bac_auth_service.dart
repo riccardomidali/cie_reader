@@ -10,6 +10,14 @@ import '../mrtd_pace_service.dart';
 import 'mrtd_apdu.dart';
 import 'secure_messaging.dart';
 
+void _debugLog(String message) {
+  if (kDebugMode) {
+    debugPrint('[MRTD BAC ${DateTime.now().toIso8601String()}] $message');
+  }
+}
+
+String _swHex(int sw) => '0x${sw.toRadixString(16).padLeft(4, '0')}';
+
 /// Performs Basic Access Control for passport chips.
 ///
 /// BAC derives access keys from TD3 MRZ data, authenticates the terminal and the
@@ -40,6 +48,8 @@ class BacAuthService {
     required ApduTag apduTag,
     required String mrzInformation,
   }) async {
+    final stopwatch = Stopwatch()..start();
+    _debugLog('BAC start: mrzInformationLength=${mrzInformation.length}');
     final mrzInformationBytes = Uint8List.fromList(
       ascii.encode(mrzInformation),
     );
@@ -56,6 +66,10 @@ class BacAuthService {
       Uint8List.fromList([0x00, 0x84, 0x00, 0x00, 0x08]),
     );
     final challengeSw = challengeResponse.statusWord;
+    _debugLog(
+      'BAC GET CHALLENGE response: sw=${_swHex(challengeSw)} '
+      'payloadLen=${challengeResponse.payload.length}',
+    );
     if (challengeSw != 0x9000 || challengeResponse.payload.length != 8) {
       throw Exception('GET CHALLENGE: SW=${challengeSw.toRadixString(16)}');
     }
@@ -80,6 +94,10 @@ class BacAuthService {
       ]),
     );
     final authSw = authResponse.statusWord;
+    _debugLog(
+      'BAC EXTERNAL AUTHENTICATE response: sw=${_swHex(authSw)} '
+      'payloadLen=${authResponse.payload.length}',
+    );
     if (authSw != 0x9000 || authResponse.payload.length < 40) {
       throw Exception('EXTERNAL AUTHENTICATE: SW=${authSw.toRadixString(16)}');
     }
@@ -110,6 +128,7 @@ class BacAuthService {
       ...rndIfd.sublist(4, 8),
     ]);
 
+    _debugLog('BAC complete in ${stopwatch.elapsedMilliseconds}ms');
     return SmSession(ksEnc: ksEnc, ksMac: ksMac, ssc: ssc);
   }
 

@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_mrz_scanner/flutter_mrz_scanner.dart';
+import 'package:flutter_mrz_scanner/flutter_mrz_scanner.dart' as ios_mrz;
+import 'package:flutter_mrz_scanner_enhanced/flutter_mrz_scanner_enhanced.dart'
+    as android_mrz;
 import 'package:mrz_parser/mrz_parser.dart';
 
 import '../models/passport_session.dart';
@@ -7,19 +11,29 @@ import 'passport_nfc_scan_screen.dart';
 import 'passport_result_screen.dart';
 
 class PassportMrzScanScreen extends StatefulWidget {
-  const PassportMrzScanScreen({super.key});
+  final bool readPhotoDataGroup;
+
+  const PassportMrzScanScreen({super.key, this.readPhotoDataGroup = false});
 
   @override
   State<PassportMrzScanScreen> createState() => _PassportMrzScanScreenState();
 }
 
 class _PassportMrzScanScreenState extends State<PassportMrzScanScreen> {
-  MRZController? _controller;
+  android_mrz.MRZController? _androidController;
+  ios_mrz.MRZController? _iosController;
   String _status = 'Inquadra le due righe MRZ in basso al passaporto';
   bool _processed = false;
 
-  void _onControllerCreated(MRZController controller) {
-    _controller = controller;
+  void _onAndroidControllerCreated(android_mrz.MRZController controller) {
+    _androidController = controller;
+    controller.onParsed = _onParsed;
+    controller.onError = _onScannerError;
+    controller.startPreview();
+  }
+
+  void _onIosControllerCreated(ios_mrz.MRZController controller) {
+    _iosController = controller;
     controller.onParsed = _onParsed;
     controller.onError = _onScannerError;
     controller.startPreview();
@@ -28,7 +42,7 @@ class _PassportMrzScanScreenState extends State<PassportMrzScanScreen> {
   Future<void> _onParsed(MRZResult result) async {
     if (_processed || !mounted) return;
     _processed = true;
-    _controller?.stopPreview();
+    _stopPreview();
 
     final session = PassportSession.fromMrzResult(
       result,
@@ -46,7 +60,10 @@ class _PassportMrzScanScreenState extends State<PassportMrzScanScreen> {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute<void>(
-          builder: (context) => PassportNfcScanScreen(session: session),
+          builder: (context) => PassportNfcScanScreen(
+            session: session,
+            readPhotoDataGroup: widget.readPhotoDataGroup,
+          ),
         ),
       );
     } else if (proceedToNfc == false) {
@@ -58,7 +75,7 @@ class _PassportMrzScanScreenState extends State<PassportMrzScanScreen> {
       );
     } else {
       _processed = false;
-      _controller?.startPreview();
+      _startPreview();
     }
   }
 
@@ -199,6 +216,9 @@ class _PassportMrzScanScreenState extends State<PassportMrzScanScreen> {
     if (lower.contains('permission')) {
       return 'Permesso fotocamera non concesso. Abilitalo dalle impostazioni e riprova.';
     }
+    if (lower.contains('denied') || lower.contains('cameraaccess')) {
+      return 'Permesso fotocamera non concesso. Abilitalo dalle impostazioni e riprova.';
+    }
     if (lower.contains('invalid') || lower.contains('parse')) {
       return 'MRZ non valida o incompleta. Allinea bene le due righe e riprova.';
     }
@@ -207,8 +227,18 @@ class _PassportMrzScanScreenState extends State<PassportMrzScanScreen> {
 
   @override
   void dispose() {
-    _controller?.stopPreview();
+    _stopPreview();
     super.dispose();
+  }
+
+  void _startPreview() {
+    _androidController?.startPreview();
+    _iosController?.startPreview();
+  }
+
+  void _stopPreview() {
+    _androidController?.stopPreview();
+    _iosController?.stopPreview();
   }
 
   @override
@@ -220,40 +250,51 @@ class _PassportMrzScanScreenState extends State<PassportMrzScanScreen> {
         backgroundColor: Colors.blue.shade800,
         foregroundColor: Colors.white,
       ),
-      body: Stack(
-        children: [
-          MRZScanner(
-            withOverlay: true,
-            onControllerCreated: _onControllerCreated,
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      _status,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                    ),
-                  ),
-                ],
-              ),
+      body: Platform.isIOS
+          ? Stack(
+              children: [
+                ios_mrz.MRZScanner(
+                  withOverlay: true,
+                  onControllerCreated: _onIosControllerCreated,
+                ),
+                _ScannerStatus(status: _status),
+              ],
+            )
+          : Stack(
+              children: [
+                android_mrz.MRZScanner(
+                  withOverlay: true,
+                  onControllerCreated: _onAndroidControllerCreated,
+                ),
+                _ScannerStatus(status: _status),
+              ],
             ),
+    );
+  }
+}
+
+class _ScannerStatus extends StatelessWidget {
+  final String status;
+  const _ScannerStatus({required this.status});
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(10),
           ),
-        ],
+          child: Text(
+            status,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+          ),
+        ),
       ),
     );
   }

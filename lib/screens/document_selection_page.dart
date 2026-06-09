@@ -4,8 +4,15 @@ import 'can_scan_screen.dart';
 import 'cie_mrz_scan_screen.dart';
 import 'passport_mrz_scan_screen.dart';
 
-class DocumentSelectionPage extends StatelessWidget {
+class DocumentSelectionPage extends StatefulWidget {
   const DocumentSelectionPage({super.key});
+
+  @override
+  State<DocumentSelectionPage> createState() => _DocumentSelectionPageState();
+}
+
+class _DocumentSelectionPageState extends State<DocumentSelectionPage> {
+  bool _readPhotoDataGroup = false;
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +33,24 @@ class DocumentSelectionPage extends StatelessWidget {
               ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 20),
+            Card(
+              elevation: 1,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SwitchListTile(
+                secondary: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Leggi foto dal chip'),
+                subtitle: const Text(
+                  'Attiva DG2 per mostrare la foto. La lettura NFC può richiedere più tempo.',
+                ),
+                value: _readPhotoDataGroup,
+                onChanged: (value) {
+                  setState(() => _readPhotoDataGroup = value);
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
             _DocumentChoiceCard(
               icon: Icons.badge_outlined,
               title: 'Scansiona CIE con CAN',
@@ -34,7 +59,8 @@ class DocumentSelectionPage extends StatelessWidget {
                 Navigator.push(
                   context,
                   MaterialPageRoute<void>(
-                    builder: (context) => const CanScanScreen(),
+                    builder: (context) =>
+                        CanScanScreen(readPhotoDataGroup: _readPhotoDataGroup),
                   ),
                 );
               },
@@ -42,27 +68,33 @@ class DocumentSelectionPage extends StatelessWidget {
             const SizedBox(height: 12),
             _DocumentChoiceCard(
               icon: Icons.credit_card_outlined,
-              title: 'Scansiona CIE con MRZ',
-              subtitle: 'OCR MRZ sul retro e lettura chip NFC della CIE.',
+              title: 'Scansiona CIE con MRZ Enhanced',
+              subtitle:
+                  'Scanner MRZ enhanced sul retro e lettura chip NFC della CIE.',
               onTap: () {
                 Navigator.push(
                   context,
                   MaterialPageRoute<void>(
-                    builder: (context) => const CieMrzScanScreen(),
+                    builder: (context) => CieMrzScanScreen(
+                      readPhotoDataGroup: _readPhotoDataGroup,
+                    ),
                   ),
                 );
               },
             ),
             const SizedBox(height: 12),
             _DocumentChoiceCard(
-              icon: Icons.article_outlined,
-              title: 'Scansiona Passaporto',
-              subtitle: 'OCR MRZ, validazione e lettura NFC del passaporto.',
+              icon: Icons.travel_explore_outlined,
+              title: 'Scansiona Passaporto Enhanced',
+              subtitle:
+                  'Scanner MRZ enhanced, validazione e lettura NFC del passaporto.',
               onTap: () {
                 Navigator.push(
                   context,
                   MaterialPageRoute<void>(
-                    builder: (context) => const PassportMrzScanScreen(),
+                    builder: (context) => PassportMrzScanScreen(
+                      readPhotoDataGroup: _readPhotoDataGroup,
+                    ),
                   ),
                 );
               },

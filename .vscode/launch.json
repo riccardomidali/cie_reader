@@ -17,11 +17,27 @@
       "program": "lib/main.dart",
       "flutterMode": "debug"
     },
-  {
+    {
+      "name": "Android - Huawei LX9 (USB)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "3KX0222C15000397",
+      "program": "lib/main.dart",
+      "flutterMode": "debug"
+    },
+    {
       "name": "Android - samsung s22 ultra (USB)",
       "request": "launch",
       "type": "dart",
       "deviceId": "RFCTB143ADP",
+      "program": "lib/main.dart",
+      "flutterMode": "debug"
+    },
+    {
+      "name": "Android - xiaomi mi 10t",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "307ccd13",
       "program": "lib/main.dart",
       "flutterMode": "debug"
     },
