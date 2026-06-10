@@ -2,8 +2,9 @@
 
 Flutter application for reading an Italian **Carta d'Identita' Elettronica (CIE)** using:
 
-- camera-based OCR to acquire the **CAN** from the front of the card
-- NFC to establish a **PACE** session
+- MRZ scanning from the document
+- NFC with MRZ-derived BAC
+- Cubit/State based scan and NFC flows
 - secure messaging to read selected **Data Groups** from the chip
 
 The app displays the recovered data directly on device. In its current state, it does not use a backend or remote synchronization.
@@ -12,115 +13,129 @@ The app displays the recovered data directly on device. In its current state, it
 
 The implemented flow is:
 
-1. the user frames the front side of the CIE
-2. the app extracts the **CAN** using `camera` and `google_mlkit_text_recognition`
-3. the CAN is used to run **PACE** against the NFC chip
-4. once the secure session is established, the app reads:
-   - **DG1**: essential MRZ data
-   - **DG2**: document photo
-   - **DG11**: additional personal details
-5. the result is shown in a summary screen
+1. the user selects CIE or passport
+2. the app scans the MRZ with a camera + ML Kit OCR flow and parses it with
+   `mrz_parser`
+3. the MRZ is used to derive BAC access keys for NFC
+4. once secure messaging is established, the app reads:
+   - **CIE**: **DG1** plus **DG11** for Codice Fiscale when present
+   - **Passport**: **DG1** only
+5. the result is shown in a summary screen with only the retained fields
 
 ## Tech Stack
 
 - **Flutter / Dart**
-- **camera** for image capture
-- **Google ML Kit Text Recognition** for CAN OCR
-- **nfc_manager** for ISO 14443 NFC tag communication
-- **pointycastle** for cryptographic primitives used by PACE and secure messaging
-- native **JPEG2000** decoder on Android via `com.gemalto.jp2:jp2-android:1.0.3`
-
-Note: this repository uses a local dependency override for `nfc_manager` in `packages/nfc_manager`.
+- **camera** and **google_mlkit_text_recognition** for MRZ OCR
+- **mrz_parser** for MRZ validation and BAC input extraction
+- **flutter_bloc** for Cubit/State separation
+- **go_router** for centralized Document Reader navigation
+- **flutter_nfc_kit** for ISO 14443 NFC tag communication
+- **pointycastle** for cryptographic primitives used by BAC and secure messaging
 
 ## Project Architecture
 
 ### Entry Point
 
 - `lib/main.dart`
-  Configures the `MaterialApp` and the main routes:
-  - `/can_scan`
-  - `/nfc_scan`
-  - `/result`
+  Configures `MaterialApp.router` and delegates route setup to
+  `lib/navigation/document_reader_router.dart`.
+
+### Navigation
+
+- `lib/navigation/document_reader_router.dart`
+  Centralizes the Document Reader GoRouter configuration and route names:
+  - `/`
+  - `/cie/mrz`
+  - `/cie/nfc`
+  - `/cie/result`
+  - `/passport/mrz`
+  - `/passport/nfc`
+  - `/passport/result`
+
+Screens use `DocumentReaderNavigation` instead of constructing routes manually.
 
 ### Screens
 
-- `lib/screens/can_scan_screen.dart`
-  Handles camera access, framing overlay, image capture, and CAN OCR.
+- `lib/screens/cie_mrz_scan_screen.dart`
+  Displays the CIE MRZ scanner and navigates when the Cubit emits a valid scan
+  model.
+
+- `lib/screens/passport_mrz_scan_screen.dart`
+  Displays the passport MRZ scanner and navigates to NFC after a valid MRZ is
+  recognized.
 
 - `lib/screens/nfc_scan_screen.dart`
-  Starts NFC reading and displays the current operation status.
+  Shared NFC page for CIE and passport. It receives the document scan model,
+  displays reading progress, and delegates NFC work to the Cubit/manager layer.
 
 - `lib/screens/result_screen.dart`
-  Displays DG1, DG2, DG11, and session debug information.
+  Displays the final retained CIE fields.
+
+- `lib/screens/passport_result_screen.dart`
+  Displays the final retained passport fields.
+
+Screens are intentionally UI/navigation only. MRZ parsing, scanner callbacks,
+NFC orchestration, validation, and result creation live in Cubits and services.
+
+### Cubits And State
+
+- `lib/cubits/cie_mrz_scan_cubit.dart` and
+  `lib/cubits/passport_mrz_scan_cubit.dart`
+  Own scanner callbacks and convert scanner results into scan models.
+
+- `lib/cubits/nfc_scan_cubit.dart`
+  Owns shared NFC progress state, retry, and final result handling.
 
 ### Data Model
 
-- `lib/models/cie_session.dart`
-  Stores the reading session:
-  - extracted CAN
-  - DG1 data
-  - DG2 data
-  - DG11 data
-  - list of recovered data groups
-  - partial errors, when available
+- `lib/models/document_scan_model.dart`
+  Temporary scan state shared by CIE and passport flows, including MRZ access
+  data needed for BAC.
+
+- `lib/models/document_data_model.dart`
+  Data read from NFC data groups and retained by document type:
+  - CIE: first name, last name, date of birth, tax code
+  - Passport: first name, last name, date of birth
+
+- `lib/models/document_reader_result_model.dart`
+  Immutable final payload returned by the reader flow.
+
+- `lib/models/cie_scan_model.dart` and `lib/models/passport_scan_model.dart`
+  Document-specific scan models. They avoid `session` naming and expose
+  `toResult()` to produce the final result model.
 
 ### Services
 
-- `lib/services/nfc_service.dart`
-  Orchestrates the NFC reading flow:
+- `lib/services/nfc_document_manager.dart`
+  Manages the NFC document reading flow:
   - checks NFC availability
   - opens the NFC session
-  - runs PACE
   - selects the MRTD AID
-  - reads DG1, DG2, and DG11
+  - runs BAC with MRZ-derived key material
+  - reads CIE DG1/DG11 and passport DG1
   - parses the data groups
 
-- `lib/services/mrtd_pace_service.dart`
-  Implements **PACE** negotiation and secure session setup.
-
-- `lib/services/jpeg2000_service.dart`
-  Flutter bridge to the native JPEG2000 decoder.
-
-### Native Android Code
-
-- `android/app/src/main/kotlin/com/rmidali/cie_reader/MainActivity.kt`
-  Exposes the `cie/jpeg2000` `MethodChannel`.
-
-- `android/app/src/main/kotlin/com/rmidali/cie_reader/Jpeg2000Decoder.kt`
-  Decodes the DG2 image from JPEG2000 to PNG.
+- `lib/services/mrz_scan_parser_service.dart`
+  Converts raw OCR text into MRZ lines used to build CIE and passport scan
+  models. The MRZ is used for BAC input only; displayed fields are populated
+  from NFC data groups.
 
 ## Read Data Groups
 
 ### DG1
 
-The app extracts the main MRZ fields:
+The app extracts only the retained personal fields:
 
-- document type
-- issuing state
-- document number
 - first name and last name
 - date of birth
-- sex
-- nationality
-- expiry date
-
-### DG2
-
-Contains the holder photo. The app:
-
-- detects JPEG or JPEG2000 images
-- stores the image bytes as base64 in the session
-- attempts to render the image in the final result screen
 
 ### DG11
 
-Contains additional personal details, for example:
+The app retains only the fields required by the result:
 
 - full name
 - Codice Fiscale
 - full date of birth
-- place of birth
-- address
 
 ## Requirements
 
@@ -128,12 +143,12 @@ Contains additional personal details, for example:
 
 - device with a **camera**
 - device with **NFC**
-- a physical **CIE** card to read
+- a physical **CIE** card or passport to read
 
 ### Platforms
 
-- **Android**: primary target for this project, including JPEG2000 decoding
-- **iOS**: configuration is present with `platform :ios, '15.5'` and NFC capability, but the DG2 photo pipeline currently depends on a native decoder implemented only on Android
+- **Android**: primary target for this project
+- **iOS**: configuration is present with `platform :ios, '15.5'` and NFC capability
 
 ## Permissions and Configuration
 
@@ -147,7 +162,6 @@ In `android/app/src/main/AndroidManifest.xml`:
 - `android.permission.NFC`
 - camera feature is optional
 - NFC feature is required (`android.hardware.nfc`, `required=true`)
-- ML Kit metadata triggers OCR model download
 
 ### iOS
 
@@ -168,7 +182,7 @@ flutter pub get
 
 ### 2. Run on a Device
 
-OCR and NFC require a physical device. Example:
+MRZ scan and NFC require a physical device. Example:
 
 ```bash
 flutter run
@@ -202,28 +216,26 @@ flutter test
 
 The test suite includes unit coverage for:
 
-- recovered data group tracking
-- CAN key seed derivation
 - 3DES key derivation and DES parity
+- MRZ scanner result parsing
 - DG1 TD1 MRZ parsing
 - malformed DG1 handling
-- DG2 JPEG and JPEG2000 extraction
 - DG11 personal details parsing
+- final result model shaping
 
 ## User Flow
 
 1. open the app
-2. frame the front side of the CIE inside the highlighted area
-3. take a picture to detect the CAN
-4. place the CIE against the phone when requested
-5. wait for PACE, chip reading, and data parsing
-6. review the final screen with data and photo
+2. scan the MRZ for the selected document
+3. place the selected document against the phone when requested
+4. wait for BAC, chip reading, and data parsing
+5. review the final screen with the retained document data
 
 ## Current Limitations
 
-- initial recognition focuses on the **CAN**, not on other identifiers
-- the app currently attempts DG1, DG2, and DG11; other data groups are not exposed yet
-- **JPEG2000** decoding is implemented through a native **Android** channel
+- the app currently reads CIE DG1/DG11 and passport DG1; other data groups are
+  not exposed yet
+- printed-code access and chip image extraction are not part of the current flow
 - diagnostic logs are limited to debug builds
 
 ## Project Structure
@@ -232,39 +244,47 @@ The test suite includes unit coverage for:
 lib/
   main.dart
   models/
-    cie_session.dart
+    cie_scan_model.dart
+    document_data_model.dart
+    document_reader_result_model.dart
+    document_scan_model.dart
+    passport_scan_model.dart
+  cubits/
+    cie_mrz_scan_cubit.dart
+    cie_mrz_scan_state.dart
+    nfc_scan_cubit.dart
+    nfc_scan_state.dart
+    passport_mrz_scan_cubit.dart
+    passport_mrz_scan_state.dart
+  navigation/
+    document_reader_router.dart
   screens/
-    can_scan_screen.dart
+    cie_mrz_scan_screen.dart
     nfc_scan_screen.dart
+    passport_mrz_scan_screen.dart
+    passport_result_screen.dart
     result_screen.dart
   services/
-    jpeg2000_service.dart
-    mrtd_pace_service.dart
-    nfc_service.dart
+    mrz_scan_parser_service.dart
+    mrtd_key_derivation_service.dart
+    nfc_document_manager.dart
 
-android/app/src/main/kotlin/com/rmidali/cie_reader/
-  MainActivity.kt
-  Jpeg2000Decoder.kt
-
-packages/nfc_manager/
-  local override of the NFC plugin
 ```
 
 ## Possible Improvements
 
 - support for additional data groups
 - saving/exporting recovered data
-- improved CAN recognition UX
+- improved MRZ recognition UX
 - structured logging
 - broader automated tests for parsing, secure messaging, and real NFC edge cases
-- native JPEG2000 support on iOS
 
 ## Project Status
 
 This repository is a functional prototype for CIE reading focused on:
 
-- CAN extraction
-- PACE authentication
+- MRZ scan and parsing
+- BAC authentication
 - secure reading of the main data groups
 - local result display
 

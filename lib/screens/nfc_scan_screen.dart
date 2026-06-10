@@ -1,31 +1,20 @@
-import 'package:cie_reader/screens/result_screen.dart';
 import 'package:flutter/material.dart';
-import '../models/cie_session.dart';
-import '../services/nfc_service.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../cubits/nfc_scan_cubit.dart';
+import '../cubits/nfc_scan_state.dart';
+import '../models/document_data_model.dart';
+import '../models/document_scan_model.dart';
+import '../models/passport_scan_model.dart';
+import '../navigation/document_reader_router.dart';
 import '../widgets/nfc_read_progress_view.dart';
 
-class NfcScanScreen extends StatefulWidget {
-  final CieSession session;
-  final bool readPhotoDataGroup;
+class NfcScanScreen extends StatelessWidget {
+  final DocumentScanModel<DocumentDataModel> scanModel;
 
-  const NfcScanScreen({
-    super.key,
-    required this.session,
-    this.readPhotoDataGroup = false,
-  });
+  const NfcScanScreen({super.key, required this.scanModel});
 
-  @override
-  State<NfcScanScreen> createState() => _NfcScanScreenState();
-}
-
-class _NfcScanScreenState extends State<NfcScanScreen> {
-  late final NfcService _nfcService;
-  String _status = 'Avvicina la CIE al telefono';
-  bool _loading = false;
-  bool _documentDetected = false;
-  int _currentStep = 0;
-
-  static const _progressSteps = [
+  static const _fullProgressSteps = [
     NfcProgressStep(icon: Icons.nfc, label: 'Documento rilevato'),
     NfcProgressStep(icon: Icons.lock, label: 'Accesso sicuro'),
     NfcProgressStep(icon: Icons.badge, label: 'Dati principali'),
@@ -33,140 +22,98 @@ class _NfcScanScreenState extends State<NfcScanScreen> {
     NfcProgressStep(icon: Icons.done_all, label: 'Completamento'),
   ];
 
-  @override
-  void initState() {
-    super.initState();
-    _nfcService = NfcService(readPhotoDataGroup: widget.readPhotoDataGroup);
-    _startNfc();
-  }
+  static const _passportProgressSteps = [
+    NfcProgressStep(icon: Icons.nfc, label: 'Documento rilevato'),
+    NfcProgressStep(icon: Icons.lock, label: 'Accesso sicuro'),
+    NfcProgressStep(icon: Icons.badge, label: 'Dati principali'),
+    NfcProgressStep(icon: Icons.done_all, label: 'Completamento'),
+  ];
 
-  void _startNfc() {
-    setState(() {
-      _loading = true;
-      _documentDetected = false;
-      _currentStep = 0;
-      _status = 'Avvicina la CIE al telefono';
-    });
-    _nfcService.readCie(
-      session: widget.session,
-      onStatus: (msg) {
-        if (!mounted) return;
-        setState(() => _updateProgressFromStatus(msg));
-      },
-      onSuccess: (session) {
-        if (!mounted) return;
-        //Navigator.pushReplacementNamed(context, '/result', arguments: session);
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute<void>(
-            builder: (context) => ResultScreen(session: session),
-          ),
-        );
-      },
-      onError: (err) {
-        if (!mounted) return;
-        setState(() {
-          _status = 'Errore: $err';
-          _loading = false;
-        });
-      },
-    );
-  }
-
-  void _updateProgressFromStatus(String message) {
-    _status = message;
-    _documentDetected = _documentDetected || _isReadingStatus(message);
-    _currentStep = _stepFromStatus(message);
-  }
-
-  bool _isReadingStatus(String message) {
-    final normalized = message.toLowerCase();
-    return normalized.contains('rilevat') ||
-        normalized.contains('preparazione') ||
-        normalized.contains('pace') ||
-        normalized.contains('bac') ||
-        normalized.contains('accesso') ||
-        normalized.contains('dg1') ||
-        normalized.contains('dati aggiuntivi') ||
-        normalized.contains('foto');
-  }
-
-  int _stepFromStatus(String message) {
-    final normalized = message.toLowerCase();
-    if (normalized.contains('lettura completata')) {
-      return 4;
-    }
-    if (normalized.contains('dati aggiuntivi')) {
-      return 3;
-    }
-    if (normalized.contains('dg1')) {
-      return 2;
-    }
-    if (normalized.contains('pace') ||
-        normalized.contains('bac') ||
-        normalized.contains('accesso') ||
-        normalized.contains('aid')) {
-      return 1;
-    }
-    return 0;
-  }
-
-  @override
-  void dispose() {
-    _nfcService.stopSession();
-    super.dispose();
+  static List<NfcProgressStep> _progressStepsFor(
+    DocumentScanModel<DocumentDataModel> scanModel,
+  ) {
+    return scanModel is PassportScanModel
+        ? _passportProgressSteps
+        : _fullProgressSteps;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Leggi chip NFC'),
-        backgroundColor: Colors.blue.shade800,
-        foregroundColor: Colors.white,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            Navigator.pop<bool>(context, true);
-          },
+    return BlocProvider(
+      create: (context) => NfcScanCubit(scanModel: scanModel)..start(),
+      child: _NfcScanView(progressSteps: _progressStepsFor(scanModel)),
+    );
+  }
+}
+
+class _NfcScanView extends StatelessWidget {
+  final List<NfcProgressStep> progressSteps;
+
+  const _NfcScanView({required this.progressSteps});
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocListener<NfcScanCubit, NfcScanState>(
+      listenWhen: (previous, current) => previous.result != current.result,
+      listener: (context, state) {
+        final result = state.result;
+        if (result == null) return;
+
+        DocumentReaderNavigation.openDocumentResult(context, result);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Leggi chip NFC'),
+          backgroundColor: Colors.blue.shade800,
+          foregroundColor: Colors.white,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () {
+              DocumentReaderNavigation.openSelection(context);
+            },
+          ),
         ),
-      ),
-      body: _loading && _documentDetected
-          ? NfcReadProgressView(
-              title: 'Documento rilevato',
-              status: _status,
-              currentStep: _currentStep,
-              steps: _progressSteps,
-            )
-          : Center(
+        body: BlocBuilder<NfcScanCubit, NfcScanState>(
+          builder: (context, state) {
+            if (state.loading && state.documentDetected) {
+              return NfcReadProgressView(
+                title: 'Documento rilevato',
+                status: state.status,
+                currentStep: state.currentStep,
+                steps: progressSteps,
+              );
+            }
+
+            return Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (_loading)
+                    if (state.loading)
                       const CircularProgressIndicator()
                     else
                       const Icon(Icons.nfc, size: 80, color: Colors.blue),
                     const SizedBox(height: 32),
                     Text(
-                      _status,
+                      state.status,
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 18),
                     ),
-                    if (!_loading) ...[
+                    if (!state.loading) ...[
                       const SizedBox(height: 32),
                       ElevatedButton(
-                        onPressed: () {
-                          Navigator.pop<bool>(context, true);
-                        },
-                        child: const Text('Riprova'),
+                        onPressed: context.read<NfcScanCubit>().start,
+                        child: const Text('Riprova NFC'),
                       ),
                     ],
                   ],
                 ),
               ),
-            ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

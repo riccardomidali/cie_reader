@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:pointycastle/block/des_base.dart';
 import 'package:pointycastle/export.dart';
 
-import '../../models/passport_session.dart';
-import '../mrtd_pace_service.dart';
+import '../../models/passport_scan_model.dart';
+import '../mrtd_key_derivation_service.dart';
 import 'mrtd_apdu.dart';
 import 'secure_messaging.dart';
 
@@ -24,17 +24,17 @@ String _swHex(int sw) => '0x${sw.toRadixString(16).padLeft(4, '0')}';
 /// chip, and returns a Secure Messaging session that can be used to read MRTD
 /// files.
 class BacAuthService {
-  /// Runs BAC for [session] over the provided APDU tag.
+  /// Runs BAC for [scanModel] over the provided APDU tag.
   ///
-  /// The [session] must contain complete TD3 MRZ lines because the BAC key seed
-  /// is derived from document number, date of birth, and expiry date.
+  /// The [scanModel] must contain complete TD3 MRZ lines because the BAC key
+  /// seed is derived from document number, date of birth, and expiry date.
   Future<SmSession> performBac({
     required ApduTag apduTag,
-    required PassportSession session,
+    required PassportScanModel scanModel,
   }) {
     return performBacWithMrzInformation(
       apduTag: apduTag,
-      mrzInformation: session.bacKeySeedText,
+      mrzInformation: scanModel.bacKeySeedText,
     );
   }
 
@@ -58,9 +58,9 @@ class BacAuthService {
       0,
       16,
     );
-    final paceService = MrtdPaceService();
-    final kEnc = paceService.derive3DesKey(keySeed, 1);
-    final kMac = paceService.derive3DesKey(keySeed, 2);
+    final keyDerivationService = MrtdKeyDerivationService();
+    final kEnc = keyDerivationService.derive3DesKey(keySeed, 1);
+    final kMac = keyDerivationService.derive3DesKey(keySeed, 2);
 
     final challengeResponse = await apduTag.sendCommandRaw(
       Uint8List.fromList([0x00, 0x84, 0x00, 0x00, 0x08]),
@@ -121,8 +121,8 @@ class BacAuthService {
       sessionSeed[i] = kIfd[i] ^ kIcc[i];
     }
 
-    final ksEnc = paceService.derive3DesKey(sessionSeed, 1);
-    final ksMac = paceService.derive3DesKey(sessionSeed, 2);
+    final ksEnc = keyDerivationService.derive3DesKey(sessionSeed, 1);
+    final ksMac = keyDerivationService.derive3DesKey(sessionSeed, 2);
     final ssc = Uint8List.fromList([
       ...rndIcc.sublist(4, 8),
       ...rndIfd.sublist(4, 8),

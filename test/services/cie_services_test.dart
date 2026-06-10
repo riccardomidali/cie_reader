@@ -1,48 +1,47 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cie_reader/models/cie_session.dart';
-import 'package:cie_reader/models/passport_session.dart';
-import 'package:cie_reader/services/cie_mrz_ocr_service.dart';
-import 'package:cie_reader/services/mrz_ocr_service.dart';
-import 'package:cie_reader/services/mrtd_pace_service.dart';
-import 'package:cie_reader/services/nfc_service.dart';
+import 'package:cie_reader/models/cie_scan_model.dart';
+import 'package:cie_reader/models/document_reader_result_model.dart';
+import 'package:cie_reader/models/passport_scan_model.dart';
+import 'package:cie_reader/services/mrtd/dg_parsers.dart';
+import 'package:cie_reader/services/mrtd_key_derivation_service.dart';
+import 'package:cie_reader/services/mrz_scan_parser_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mrz_parser/mrz_parser.dart';
 
 void main() {
-  group('CieSession', () {
-    test('tracks recovered data groups', () {
-      final session = CieSession(can: '123456');
+  group('CieScanModel', () {
+    test('builds BAC MRZ information from TD1 lines', () {
+      final scanModel = CieScanModel.fromMrz(mrzLines: _td1MrzLines());
 
-      session.addRecoveredDataGroup(name: 'DG1', fid: 0x0101, length: 90);
-      session.addRecoveredDataGroup(name: 'DG11', fid: 0x010B, length: 42);
-
-      expect(session.recoveredDataGroups, hasLength(2));
-      expect(session.recoveredDataGroups.first.name, 'DG1');
-      expect(session.recoveredDataGroups.first.fid, 0x0101);
-      expect(session.recoveredDataGroups.first.length, 90);
-      expect(session.recoveredDataGroups.last.name, 'DG11');
+      expect(scanModel.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
+      expect(scanModel.data.firstName, isNull);
+      expect(scanModel.data.lastName, isNull);
+      expect(scanModel.data.dateOfBirth, isNull);
+      expect(scanModel.data.taxCode, isNull);
     });
 
-    test('builds BAC MRZ information from TD1 lines', () {
-      final session = CieSession.fromMrz(mrzLines: _td1MrzLines());
+    test('builds a final CIE result with retained fields only', () {
+      final scanModel = CieScanModel.fromMrz(mrzLines: _td1MrzLines());
+      scanModel.data.firstName = 'MARIO LUIGI';
+      scanModel.data.lastName = 'ROSSI';
+      scanModel.data.dateOfBirth = DateTime(1980, 1, 1);
+      scanModel.data.taxCode = 'TSTTST00A00Z000Z';
 
-      expect(session.accessKeyType, CieAccessKeyType.mrz);
-      expect(session.rawMrz, _td1MrzLines().join('\n'));
-      expect(session.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
-      expect(session.pacePassword, session.mrzKeySeedText);
+      final result = scanModel.toResult();
+
+      expect(result, isA<CieDocumentReaderResultModel>());
+      expect(result.firstName, 'MARIO LUIGI');
+      expect(result.lastName, 'ROSSI');
+      expect(result.dateOfBirth, DateTime(1980, 1, 1));
+      expect(result.taxCode, 'TSTTST00A00Z000Z');
     });
   });
 
-  group('MrtdPaceService', () {
-    test('derives CAN key seed from normalized ASCII input', () {
-      final service = MrtdPaceService();
-
-      expect(service.deriveCanKeySeed('123456'), utf8.encode('123456'));
-    });
-
+  group('MrtdKeyDerivationService', () {
     test('derives MRZ key seed from MRZ information', () {
-      final service = MrtdPaceService();
+      final service = MrtdKeyDerivationService();
 
       expect(
         _hex(service.deriveMrzKeySeed('ZZ00000ZZ080010143001019')),
@@ -51,7 +50,7 @@ void main() {
     });
 
     test('derives deterministic 3DES keys with odd parity', () {
-      final service = MrtdPaceService();
+      final service = MrtdKeyDerivationService();
       final seed = Uint8List.fromList(utf8.encode('123456'));
 
       final key1 = service.derive3DesKey(seed, 1);
@@ -65,74 +64,141 @@ void main() {
     });
   });
 
-  group('CieMrzOcrService', () {
-    test('extracts TD1 CIE MRZ from noisy OCR text', () {
-      final service = CieMrzOcrService();
+  group('MrzScanParserService', () {
+    test('builds a CIE scan model from a TD1 MRZ scanner result', () {
+      final service = MrzScanParserService();
+      final result = MRZParser.parse(_td1MrzLines());
 
-      final session = service.parseRawText('''
+      final scanModel = service.parseCieResult(result);
+
+      expect(scanModel.mrzLines, _td1MrzLines());
+      expect(scanModel.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
+    });
+
+    test('accepts CIE TD1 MRZ starting with C<', () {
+      final service = MrzScanParserService();
+      final lines = _td1MrzLines();
+      final cDocumentLines = ['C${lines[0].substring(1)}', lines[1], lines[2]];
+      final result = MRZParser.parse(cDocumentLines);
+
+      final scanModel = service.parseCieResult(result);
+
+      expect(scanModel.mrzLines, cDocumentLines);
+      expect(scanModel.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
+    });
+
+    test('rejects non-CIE MRZ results for the CIE flow', () {
+      final service = MrzScanParserService();
+      final result = MRZParser.parse(_td3MrzLines());
+
+      expect(
+        () => service.parseCieResult(result),
+        throwsA(isA<MrzScanParserException>()),
+      );
+    });
+
+    test('builds a passport scan model from TD3 MRZ without retained data', () {
+      final service = MrzScanParserService();
+      final result = MRZParser.parse(_td3MrzLines());
+
+      final scanModel = service.parsePassportResult(result);
+
+      expect(scanModel.mrzLines, _td3MrzLines());
+      expect(scanModel.data.lastName, isNull);
+      expect(scanModel.data.firstName, isNull);
+      expect(scanModel.data.dateOfBirth, isNull);
+    });
+
+    test('builds a CIE scan model from raw TD1 scanner text', () {
+      final service = MrzScanParserService();
+
+      final scanModel = service.tryParseCieText('''
 Carta identita
 ${_td1MrzLines()[0]}
 ${_td1MrzLines()[1]}
 ${_td1MrzLines()[2]}
 ''');
 
-      expect(session.accessKeyType, CieAccessKeyType.mrz);
-      expect(session.mrzLines, _td1MrzLines());
-      expect(session.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
+      expect(scanModel, isNotNull);
+      expect(scanModel!.mrzLines, _td1MrzLines());
+      expect(scanModel.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
     });
 
-    test('accepts CIE TD1 MRZ starting with C<', () {
-      final service = CieMrzOcrService();
-      final lines = _td1MrzLines();
-      final cDocumentLines = ['C${lines[0].substring(1)}', lines[1], lines[2]];
+    test('builds a CIE scan model from compact raw TD1 scanner text', () {
+      final service = MrzScanParserService();
 
-      final session = service.parseRawText(cDocumentLines.join('\n'));
-
-      expect(session.mrzLines, cDocumentLines);
-      expect(session.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
-    });
-
-    test('normalizes common OCR mistakes in TD1 date and check fields', () {
-      final service = CieMrzOcrService();
-
-      final session = service.parseRawText('''
-Noise before
-C<ITAZZ00000ZZO<<<<<<<<<<<<<<<
-8OO1O14M3OO1O19ITA<<<<<<<<<<<Z
-ROSSI<<MARIO<LUIGI<<<<<<<<<<<<
-''');
-
-      expect(session.mrzLines, [
-        'C<ITAZZ00000ZZ0<<<<<<<<<<<<<<<',
-        '8001014M3001019ITA<<<<<<<<<<<2',
-        'ROSSI<<MARIO<LUIGI<<<<<<<<<<<<',
-      ]);
-      expect(session.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
-    });
-
-    test('extracts TD1 CIE MRZ from compact OCR text', () {
-      final service = CieMrzOcrService();
-
-      final session = service.parseRawText(
+      final scanModel = service.tryParseCieText(
         'header ${_td1MrzLines().join()} footer',
       );
 
-      expect(session.mrzLines, _td1MrzLines());
+      expect(scanModel, isNotNull);
+      expect(scanModel!.mrzLines, _td1MrzLines());
     });
 
-    test('throws a clear error when TD1 MRZ is not found', () {
-      final service = CieMrzOcrService();
+    test('builds a CIE scan model from split TD1 scanner fragments', () {
+      final service = MrzScanParserService();
 
-      expect(
-        () => service.parseRawText('not a CIE MRZ'),
-        throwsA(isA<CieMrzOcrException>()),
-      );
+      final scanModel = service.tryParseCieText('''
+Codice fiscale
+Noise before MRZ
+ROSSI<<MARIO<LUIGI<<<
+I<ITAZZ00000ZZ0<<<
+8001014M3001019ITA
+''');
+
+      expect(scanModel, isNotNull);
+      expect(scanModel!.mrzLines, _td1MrzLines());
+      expect(scanModel.mrzKeySeedText, 'ZZ00000ZZ080010143001019');
+    });
+
+    test('builds a CIE scan model from device TD1 scanner fragments', () {
+      final service = MrzScanParserService();
+
+      final scanModel = service.tryParseCieText('''
+CoocE FsCALE
+MOLRCR020140142L
+MIDALI<<RICCARD0<<<
+C<ITACA35345 KA0<<<
+0202147M3202148ITA<<<<<<<«<<<4
+<<<<
+''');
+
+      expect(scanModel, isNotNull);
+      expect(scanModel!.mrzLines[0].substring(0, 15), 'C<ITACA35345KA0');
+      expect(scanModel.mrzLines[1].substring(0, 18), '0202147M3202148ITA');
+      expect(scanModel.mrzKeySeedText, 'CA35345KA002021473202148');
+    });
+
+    test('builds a passport scan model from raw TD3 without retained data', () {
+      final service = MrzScanParserService();
+
+      final scanModel = service.tryParsePassportText('''
+Passport
+${_td3MrzLines()[0]}
+${_td3MrzLines()[1]}
+''');
+
+      expect(scanModel, isNotNull);
+      expect(scanModel!.mrzLines, _td3MrzLines());
+      expect(scanModel.data.lastName, isNull);
+      expect(scanModel.data.firstName, isNull);
+      expect(scanModel.data.dateOfBirth, isNull);
+    });
+
+    test('does not treat CIE label text as MRZ', () {
+      final service = MrzScanParserService();
+      const rawText =
+          'N<<02<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<\n'
+          'DATADINASCITA<DATEOFBIRTH<DALEDENALSSANCE<4<';
+
+      expect(service.tryParseCieText(rawText), isNull);
+      expect(service.hasLikelyTd1Text(rawText), isFalse);
     });
   });
 
   group('CieDg1Parser', () {
     test('parses TD1 MRZ fields from DG1', () {
-      final session = CieSession(can: '123456');
+      final scanModel = CieScanModel.fromMrz(mrzLines: _td1MrzLines());
       final dg1 = _tlv(
         [0x61],
         [
@@ -140,21 +206,15 @@ ROSSI<<MARIO<LUIGI<<<<<<<<<<<<
         ],
       );
 
-      CieDg1Parser.parse(dg1, session);
+      CieDg1Parser.parse(dg1, scanModel);
 
-      expect(session.documentCode, 'I');
-      expect(session.issuingState, 'ITA');
-      expect(session.documentNumber, 'ZZ00000ZZ');
-      expect(session.dateOfBirth, '800101');
-      expect(session.gender, 'M');
-      expect(session.dateOfExpiry, '300101');
-      expect(session.nationality, 'ITA');
-      expect(session.lastName, 'ROSSI');
-      expect(session.firstName, 'MARIO LUIGI');
+      expect(scanModel.data.dateOfBirth, DateTime(1980, 1, 1));
+      expect(scanModel.data.lastName, 'ROSSI');
+      expect(scanModel.data.firstName, 'MARIO LUIGI');
     });
 
-    test('ignores malformed MRZ without mutating the session', () {
-      final session = CieSession(can: '123456');
+    test('ignores malformed MRZ without mutating the scan model', () {
+      final scanModel = CieScanModel.fromMrz(mrzLines: _td1MrzLines());
       final dg1 = _tlv(
         [0x61],
         [
@@ -162,64 +222,17 @@ ROSSI<<MARIO<LUIGI<<<<<<<<<<<<
         ],
       );
 
-      CieDg1Parser.parse(dg1, session);
+      CieDg1Parser.parse(dg1, scanModel);
 
-      expect(session.documentNumber, isNull);
-      expect(session.firstName, isNull);
-      expect(session.lastName, isNull);
-    });
-  });
-
-  group('CieDg2Parser', () {
-    test('extracts JPEG image from nested biometric data block', () {
-      final session = CieSession(can: '123456');
-      final jpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02]);
-      final bdb = Uint8List.fromList([...List<int>.filled(46, 0x00), ...jpeg]);
-      final dg2 = _tlv(
-        [0x7F, 0x61],
-        [
-          ..._tlv(
-            [0x7F, 0x60],
-            [
-              ..._tlv([0x5F, 0x2E], bdb),
-            ],
-          ),
-        ],
-      );
-
-      CieDg2Parser.parse(dg2, session);
-
-      expect(session.photoFormat, 'JPEG');
-      expect(session.photoByteLength, jpeg.length);
-      expect(session.photoBase64, base64Encode(jpeg));
-    });
-
-    test('finds JPEG2000 image by magic bytes fallback', () {
-      final session = CieSession(can: '123456');
-      final jp2 = Uint8List.fromList([
-        0x00,
-        0x00,
-        0x00,
-        0x0C,
-        0x6A,
-        0x50,
-        0x20,
-        0x20,
-        0xAA,
-      ]);
-      final dg2 = Uint8List.fromList([0x01, 0x02, 0x03, ...jp2]);
-
-      CieDg2Parser.parse(dg2, session);
-
-      expect(session.photoFormat, 'JPEG2000');
-      expect(session.photoByteLength, jp2.length);
-      expect(session.photoBase64, base64Encode(jp2));
+      expect(scanModel.data.dateOfBirth, isNull);
+      expect(scanModel.data.firstName, isNull);
+      expect(scanModel.data.lastName, isNull);
     });
   });
 
   group('CieDg11Parser', () {
     test('parses additional personal details', () {
-      final session = CieSession(can: '123456');
+      final scanModel = CieScanModel.fromMrz(mrzLines: _td1MrzLines());
       final dg11 = _tlv(
         [0x6B],
         [
@@ -231,65 +244,43 @@ ROSSI<<MARIO<LUIGI<<<<<<<<<<<<
         ],
       );
 
-      CieDg11Parser.parse(dg11, session);
+      CieDg11Parser.parse(dg11, scanModel);
 
-      expect(session.fullName, 'ROSSI<<MARIO<LUIGI');
-      expect(session.fullLastName, 'ROSSI');
-      expect(session.fullFirstName, 'MARIO LUIGI');
-      expect(session.fullDateOfBirth, '19800101');
-      expect(session.placeOfBirth, 'ROMA');
-      expect(session.address, 'VIA ROMA 1 ROMA RM');
-      expect(session.taxCode, 'TSTTST00A00Z000Z');
+      expect(scanModel.data.lastName, 'ROSSI');
+      expect(scanModel.data.firstName, 'MARIO LUIGI');
+      expect(scanModel.data.dateOfBirth, DateTime(1980, 1, 1));
+      expect(scanModel.data.taxCode, 'TSTTST00A00Z000Z');
     });
   });
 
-  group('MrzOcrService', () {
-    test('extracts and parses TD3 passport MRZ from noisy OCR text', () {
-      final service = MrzOcrService();
-
-      final session = service.parseRawText('''
-Passport
-P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<
-L898902C36UTO7408122F1204159ZE184226B<<<<<10
-''');
-
-      expect(session.documentType, 'P');
-      expect(session.issuingState, 'UTO');
-      expect(session.documentNumber, 'L898902C3');
-      expect(session.lastName, 'ERIKSSON');
-      expect(session.firstName, 'ANNA MARIA');
-      expect(session.nationality, 'UTO');
-      expect(session.gender, 'F');
-      expect(session.personalNumber, 'ZE184226B');
-    });
-
-    test('throws a clear error when MRZ is not found', () {
-      final service = MrzOcrService();
-
-      expect(
-        () => service.parseRawText('not a passport'),
-        throwsA(isA<MrzOcrException>()),
-      );
-    });
-  });
-
-  group('PassportSession', () {
+  group('PassportScanModel', () {
     test('builds BAC MRZ information from TD3 line 2', () {
-      final session = PassportSession(
-        mrzLines: _td3MrzLines(),
-        rawMrz: _td3MrzLines().join('\n'),
-      );
+      final scanModel = PassportScanModel(mrzLines: _td3MrzLines());
 
-      expect(session.bacKeySeedText, 'L898902C3674081221204159');
+      expect(scanModel.bacKeySeedText, 'L898902C3674081221204159');
+      expect(scanModel.data.firstName, isNull);
+      expect(scanModel.data.lastName, isNull);
+      expect(scanModel.data.dateOfBirth, isNull);
+    });
+
+    test('builds a final passport result with retained fields only', () {
+      final scanModel = PassportScanModel(mrzLines: _td3MrzLines());
+      scanModel.data.firstName = 'ANNA MARIA';
+      scanModel.data.lastName = 'ERIKSSON';
+      scanModel.data.dateOfBirth = DateTime(1974, 8, 12);
+
+      final result = scanModel.toResult();
+
+      expect(result, isA<PassportDocumentReaderResultModel>());
+      expect(result.firstName, 'ANNA MARIA');
+      expect(result.lastName, 'ERIKSSON');
+      expect(result.dateOfBirth, DateTime(1974, 8, 12));
     });
   });
 
   group('PassportDg1Parser', () {
     test('parses TD3 passport fields from DG1', () {
-      final session = PassportSession(
-        mrzLines: _td3MrzLines(),
-        rawMrz: _td3MrzLines().join('\n'),
-      );
+      final scanModel = PassportScanModel(mrzLines: _td3MrzLines());
       final dg1 = _tlv(
         [0x61],
         [
@@ -297,16 +288,11 @@ L898902C36UTO7408122F1204159ZE184226B<<<<<10
         ],
       );
 
-      PassportDg1Parser.parse(dg1, session);
+      PassportDg1Parser.parse(dg1, scanModel);
 
-      expect(session.documentType, 'P');
-      expect(session.issuingState, 'UTO');
-      expect(session.documentNumber, 'L898902C3');
-      expect(session.lastName, 'ERIKSSON');
-      expect(session.firstName, 'ANNA MARIA');
-      expect(session.nationality, 'UTO');
-      expect(session.gender, 'F');
-      expect(session.personalNumber, 'ZE184226B');
+      expect(scanModel.data.lastName, 'ERIKSSON');
+      expect(scanModel.data.firstName, 'ANNA MARIA');
+      expect(scanModel.data.dateOfBirth, DateTime(1974, 8, 12));
     });
   });
 }

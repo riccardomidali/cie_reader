@@ -59,7 +59,7 @@ class MrtdFileReader {
   /// Reads a complete Data Group by file identifier.
   ///
   /// The command is sent through Secure Messaging because MRTD DG files are read
-  /// after PACE or BAC has established a protected session.
+  /// after BAC has established a protected session.
   Future<Uint8List> readDataGroup({
     required ApduTag apduTag,
     required int fid,

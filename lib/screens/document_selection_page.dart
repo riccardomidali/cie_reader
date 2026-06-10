@@ -1,18 +1,9 @@
 import 'package:flutter/material.dart';
 
-import 'can_scan_screen.dart';
-import 'cie_mrz_scan_screen.dart';
-import 'passport_mrz_scan_screen.dart';
+import '../navigation/document_reader_router.dart';
 
-class DocumentSelectionPage extends StatefulWidget {
+class DocumentSelectionPage extends StatelessWidget {
   const DocumentSelectionPage({super.key});
-
-  @override
-  State<DocumentSelectionPage> createState() => _DocumentSelectionPageState();
-}
-
-class _DocumentSelectionPageState extends State<DocumentSelectionPage> {
-  bool _readPhotoDataGroup = false;
 
   @override
   Widget build(BuildContext context) {
@@ -33,53 +24,13 @@ class _DocumentSelectionPageState extends State<DocumentSelectionPage> {
               ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 20),
-            Card(
-              elevation: 1,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: SwitchListTile(
-                secondary: const Icon(Icons.photo_camera_outlined),
-                title: const Text('Leggi foto dal chip'),
-                subtitle: const Text(
-                  'Attiva DG2 per mostrare la foto. La lettura NFC può richiedere più tempo.',
-                ),
-                value: _readPhotoDataGroup,
-                onChanged: (value) {
-                  setState(() => _readPhotoDataGroup = value);
-                },
-              ),
-            ),
-            const SizedBox(height: 12),
-            _DocumentChoiceCard(
-              icon: Icons.badge_outlined,
-              title: 'Scansiona CIE con CAN',
-              subtitle: 'OCR CAN e lettura chip NFC della carta di identita.',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (context) =>
-                        CanScanScreen(readPhotoDataGroup: _readPhotoDataGroup),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
             _DocumentChoiceCard(
               icon: Icons.credit_card_outlined,
-              title: 'Scansiona CIE con MRZ Enhanced',
+              title: 'Scansiona CIE',
               subtitle:
                   'Scanner MRZ enhanced sul retro e lettura chip NFC della CIE.',
               onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (context) => CieMrzScanScreen(
-                      readPhotoDataGroup: _readPhotoDataGroup,
-                    ),
-                  ),
-                );
+                DocumentReaderNavigation.openCieMrzScan(context);
               },
             ),
             const SizedBox(height: 12),
@@ -89,14 +40,7 @@ class _DocumentSelectionPageState extends State<DocumentSelectionPage> {
               subtitle:
                   'Scanner MRZ enhanced, validazione e lettura NFC del passaporto.',
               onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (context) => PassportMrzScanScreen(
-                      readPhotoDataGroup: _readPhotoDataGroup,
-                    ),
-                  ),
-                );
+                DocumentReaderNavigation.openPassportMrzScan(context);
               },
             ),
           ],

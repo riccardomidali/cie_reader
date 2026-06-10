@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Minimal APDU transport contract used by MRTD authentication services.
 ///
-/// PACE and other protocol implementations should depend on this abstraction
-/// instead of depending directly on a platform plugin, so they can be reused with
+/// Authentication and file-reading code should depend on this abstraction
+/// instead of depending directly on a platform plugin, so it can be reused with
 /// another APDU source in tests or in a different platform layer.
 abstract class MrtdApduTransceiver {
   /// Sends a raw APDU command and returns the raw response bytes, including SW1
@@ -20,7 +20,8 @@ abstract class ApduTag {
   Future<ApduResponse> sendCommandRaw(Uint8List data);
 }
 
-/// Adapts [ApduTag] to the byte-oriented transceiver used by PACE.
+/// Adapts [ApduTag] to the byte-oriented transceiver used by authentication
+/// services.
 class MrtdApduTransceiverAdapter implements MrtdApduTransceiver {
   final ApduTag _tag;
 

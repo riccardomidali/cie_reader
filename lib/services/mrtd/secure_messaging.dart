@@ -8,8 +8,8 @@ import 'tlv_helper.dart';
 /// Secure Messaging session for MRTD commands.
 ///
 /// The session contains the encryption key, MAC key, and send sequence counter
-/// produced by PACE or BAC. It can protect outgoing APDUs and verify/decrypt
-/// protected card responses.
+/// produced by BAC. It can protect outgoing APDUs and verify/decrypt protected
+/// card responses.
 class SmSession {
   /// Session encryption key.
   final Uint8List ksEnc;
